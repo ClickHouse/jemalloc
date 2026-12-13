@@ -805,7 +805,10 @@ JEMALLOC_ALLOCATOR JEMALLOC_RESTRICT_RETURN void JEMALLOC_NOTHROW *
 JEMALLOC_ATTR(malloc) JEMALLOC_ALLOC_SIZE(1) je_malloc(size_t size) {
 	LOG("core.malloc.entry", "size: %zu", size);
 
-	void *ret = imalloc_fastpath(size, &malloc_default);
+	void *ret;
+	if (unlikely(!imalloc_fastpath_core(size, &ret, NULL))) {
+		ret = malloc_default(size);
+	}
 
 	LOG("core.malloc.exit", "result: %p", ret);
 	return ret;
@@ -957,7 +960,15 @@ JEMALLOC_ATTR(malloc) JEMALLOC_ALLOC_SIZE2(1, 2)
     je_calloc(size_t num, size_t size) {
 	LOG("core.calloc.entry", "num: %zu, size: %zu", num, size);
 
-	void *ret = icalloc_fastpath(num, size, &calloc_default);
+	void *ret;
+	size_t num_size = num * size;
+	size_t usize;
+	if (likely((num | size | num_size) <= SC_LOOKUP_MAXCLASS)
+	    && likely(imalloc_fastpath_core(num_size, &ret, &usize))) {
+		memset(ret, 0, usize);
+	} else {
+		ret = calloc_default(num, size);
+	}
 
 	LOG("core.calloc.exit", "result: %p", ret);
 
